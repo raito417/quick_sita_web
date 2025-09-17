@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quick Sita for mastodon</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif;margin:20px;background:#f6f8fb;color:#0b1220}
+    .wrap{max-width:720px;margin:0 auto}
+    h1{font-size:18px;margin:0 0 12px}
+    textarea,input{width:100%;box-sizing:border-box;padding:8px;margin:6px 0;border:1px solid #cbd5e1;border-radius:6px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+    button,a.button{background:#0ea5a4;color:#032f2f;padding:8px 12px;border-radius:6px;border:none;text-decoration:none;display:inline-block}
+    button.danger{background:#ef4444;color:#fff}
+    ul.list{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:8px}
+    li.item{background:#fff;border:1px solid #e2e8f0;padding:10px;border-radius:8px;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+    .item .left{flex:1;white-space:pre-wrap}
+    .meta{display:flex;gap:8px;flex-direction:column;align-items:flex-end}
+    @media(max-width:560px){ .meta{flex-direction:row;align-items:center} }
+    .note{font-size:13px;color:#475569;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Quick Sita</h1>
+
+    <div>
+      <textarea id="msg" rows="3" placeholder="投稿内容を入力"></textarea>
+      <input id="instance" type="text" placeholder="インスタンス (例: mastodon.social)" value="mistodon.cloud" />
+      <div class="controls">
+        <button id="add">追加</button>
+        <button id="clear" class="danger">全削除</button>
+      </div>
+      <div class="note">保存は Cookie に配列(JSON)形式で行います。ブラウザ依存・容量制限あり。</div>
+    </div>
+
+    <h2 style="font-size:15px;margin-top:20px">保存済み</h2>
+    <ul id="list" class="list"></ul>
+    <div id="empty" class="note">まだ保存された投稿はありません。</div>
+  </div>
+
+  <script>
+    const COOKIE_KEY = 'sita_quick_messages_v1';
+
+    // Cookie helpers
+    function setCookie(name, value, days){
+      const expires = days ? '; expires=' + new Date(Date.now() + days*864e5).toUTCString() : '';
+      document.cookie = name + '=' + encodeURIComponent(value) + expires + '; path=/';
+    }
+    function getCookie(name){
+      const m = document.cookie.split('; ').find(r => r.startsWith(name + '='));
+      return m ? decodeURIComponent(m.split('=')[1]) : null;
+    }
+    function deleteCookie(name){ setCookie(name, '', -1); }
+
+    // state
+    let messages = []; // {id, text, instance}
+
+    // DOM
+    const msgEl = document.getElementById('msg');
+    const instanceEl = document.getElementById('instance');
+    const addBtn = document.getElementById('add');
+    const clearBtn = document.getElementById('clear');
+    const listEl = document.getElementById('list');
+    const emptyEl = document.getElementById('empty');
+
+    function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+
+    function load(){
+      const raw = getCookie(COOKIE_KEY);
+      if(!raw){ messages = []; return; }
+      try{
+        const parsed = JSON.parse(raw);
+        if(Array.isArray(parsed)) messages = parsed;
+        else messages = [];
+      }catch(e){
+        console.warn('cookie parse error', e);
+        messages = [];
+      }
+    }
+
+    function save(){
+      try{
+        setCookie(COOKIE_KEY, JSON.stringify(messages), 3650);
+      }catch(e){
+        alert('保存に失敗しました（Cookie容量制限の可能性）');
+      }
+    }
+
+    function buildShareUrl(instance, text){
+      const enc = encodeURIComponent(text);
+      const origin = instance && instance.trim().startsWith('http') ? instance.replace(/\/+$/,'') : 'https://' + (instance || 'mistodon.cloud').replace(/\/+$/,'');
+      return origin + '/share?text=' + enc;
+    }
+
+    function render(){
+      listEl.innerHTML = '';
+      if(messages.length === 0){
+        emptyEl.style.display = 'block';
+        return;
+      }
+      emptyEl.style.display = 'none';
+      messages.forEach(item => {
+        const li = document.createElement('li');
+        li.className = 'item';
+
+        const left = document.createElement('div');
+        left.className = 'left';
+        left.textContent = item.text;
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+
+        const instanceNote = document.createElement('div');
+        instanceNote.style.fontSize = '12px';
+        instanceNote.style.color = '#64748b';
+        instanceNote.textContent = item.instance || 'mistodon.cloud';
+
+        const btnPost = document.createElement('a');
+        btnPost.className = 'button';
+        btnPost.textContent = '投稿';
+        btnPost.href = buildShareUrl(item.instance, item.text);
+        btnPost.target = '_blank';
+        btnPost.rel = 'noopener noreferrer';
+
+        const btnDel = document.createElement('button');
+        btnDel.textContent = '削除';
+        btnDel.className = 'danger';
+        btnDel.addEventListener('click', () => {
+          if(!confirm('削除しますか？')) return;
+          messages = messages.filter(m => m.id !== item.id);
+          save();
+          render();
+        });
+
+        meta.appendChild(instanceNote);
+        meta.appendChild(btnPost);
+        meta.appendChild(btnDel);
+
+        li.appendChild(left);
+        li.appendChild(meta);
+        listEl.appendChild(li);
+      });
+    }
+
+    addBtn.addEventListener('click', () => {
+      const text = msgEl.value.trim();
+      const inst = instanceEl.value.trim() || 'mistodon.cloud';
+      if(!text){ alert('投稿内容を入力してください'); return; }
+      messages.unshift({ id: uid(), text, instance: inst });
+      save();
+      render();
+      msgEl.value = '';
+    });
+
+    clearBtn.addEventListener('click', () => {
+      if(!confirm('全ての保存を削除しますか？')) return;
+      messages = [];
+      deleteCookie(COOKIE_KEY);
+      render();
+    });
+
+    // 初期化
+    load();
+    render();
+
+    // Enter で追加（Shift+Enter は改行）
+    msgEl.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter' && !e.shiftKey){
+        e.preventDefault();
+        addBtn.click();
+      }
+    });
+  </script>
+</body>
+</html>
